@@ -1,0 +1,897 @@
+
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CLM 專案會議時間軸分析報告</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root {
+    --primary: #1a3a5c;
+    --accent: #0e7fc0;
+    --accent2: #00b4d8;
+    --warn: #e67e22;
+    --danger: #c0392b;
+    --success: #27ae60;
+    --bg: #f4f7fb;
+    --card: #ffffff;
+    --text: #1c2b3a;
+    --muted: #6b7c93;
+    --border: #dde4ef;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { font-size: 120%; }
+  body { font-family: 'Segoe UI', 'Microsoft JhengHei', sans-serif; background: var(--bg); color: var(--text); line-height: 1.7; }
+
+  /* HEADER */
+  .header { background: linear-gradient(135deg, var(--primary) 0%, #0e4f87 60%, var(--accent) 100%); color: #fff; padding: 48px 40px 36px; position: relative; overflow: hidden; }
+  .header::after { content: ''; position: absolute; right: -60px; top: -60px; width: 320px; height: 320px; border-radius: 50%; background: rgba(255,255,255,0.06); }
+  .header h1 { font-size: 2rem; font-weight: 700; letter-spacing: .02em; }
+  .header .subtitle { opacity: .82; margin-top: 8px; font-size: 1rem; }
+  .header .meta { display: flex; gap: 32px; margin-top: 24px; flex-wrap: wrap; }
+  .header .meta-item { background: rgba(255,255,255,0.12); border-radius: 8px; padding: 10px 20px; font-size: .88rem; }
+  .header .meta-item strong { display: block; font-size: 1.2rem; }
+
+  /* LAYOUT */
+  .container { max-width: 1200px; margin: 0 auto; padding: 40px 24px; }
+  .section-title { font-size: 1.3rem; font-weight: 700; color: var(--primary); border-left: 4px solid var(--accent); padding-left: 14px; margin: 40px 0 20px; }
+  .card { background: var(--card); border-radius: 12px; box-shadow: 0 2px 12px rgba(30,60,100,.07); padding: 28px; margin-bottom: 20px; }
+
+  /* TIMELINE */
+  .timeline { position: relative; padding-left: 36px; }
+  .timeline::before { content: ''; position: absolute; left: 14px; top: 0; bottom: 0; width: 3px; background: linear-gradient(to bottom, var(--accent), var(--accent2)); border-radius: 2px; }
+  .tl-item { position: relative; margin-bottom: 36px; }
+  .tl-dot { position: absolute; left: -28px; top: 6px; width: 16px; height: 16px; border-radius: 50%; background: var(--accent); border: 3px solid #fff; box-shadow: 0 0 0 2px var(--accent); }
+  .tl-item.highlight .tl-dot { background: var(--warn); box-shadow: 0 0 0 2px var(--warn); }
+  .tl-date { font-size: .8rem; font-weight: 700; text-transform: uppercase; color: var(--accent); letter-spacing: .06em; margin-bottom: 4px; }
+  .tl-card { background: var(--card); border-radius: 10px; box-shadow: 0 2px 10px rgba(30,60,100,.08); padding: 20px 24px; border-left: 4px solid var(--accent); }
+  .tl-item.highlight .tl-card { border-left-color: var(--warn); }
+  .tl-card h3 { font-size: 1rem; font-weight: 700; color: var(--primary); margin-bottom: 10px; }
+  .tl-card .attendees { font-size: .82rem; color: var(--muted); margin-bottom: 10px; }
+  .tl-tag { display: inline-block; background: #e8f4fd; color: var(--accent); border-radius: 20px; font-size: .75rem; padding: 2px 10px; margin: 2px 4px 2px 0; font-weight: 600; }
+  .tl-tag.warn { background: #fef5e7; color: var(--warn); }
+  .tl-tag.success { background: #eafaf1; color: var(--success); }
+
+  /* DECISIONS */
+  .decision-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 16px; }
+  .decision-card { background: var(--card); border-radius: 10px; padding: 18px 20px; border-top: 3px solid var(--success); box-shadow: 0 1px 8px rgba(30,60,100,.07); }
+  .decision-card h4 { font-size: .88rem; font-weight: 700; color: var(--primary); margin-bottom: 8px; }
+  .decision-card p { font-size: .84rem; color: #3a4a5c; line-height: 1.6; }
+  .decision-card .date-badge { font-size: .75rem; background: #eaf3fb; color: var(--accent); border-radius: 4px; padding: 1px 8px; margin-bottom: 6px; display: inline-block; }
+
+  /* TODO TABLE */
+  .todo-table { width: 100%; border-collapse: collapse; font-size: .88rem; }
+  .todo-table th { background: var(--primary); color: #fff; padding: 10px 14px; text-align: left; font-weight: 600; }
+  .todo-table td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  .todo-table tr:hover td { background: #f0f6ff; }
+  .status-badge { display: inline-block; border-radius: 12px; font-size: .75rem; padding: 2px 10px; font-weight: 700; }
+  .status-pending { background: #fef5e7; color: var(--warn); }
+  .status-action { background: #fde8e8; color: var(--danger); }
+  .status-done { background: #eafaf1; color: var(--success); }
+
+  /* NARRATIVE */
+  .narrative { font-size: .92rem; line-height: 1.85; color: #2c3e50; }
+  .narrative p { margin-bottom: 14px; }
+  .narrative strong { color: var(--primary); }
+  .highlight-box { background: #e8f4fd; border-left: 4px solid var(--accent); border-radius: 0 8px 8px 0; padding: 14px 18px; margin: 14px 0; font-size: .88rem; }
+  .warn-box { background: #fef9e7; border-left: 4px solid var(--warn); border-radius: 0 8px 8px 0; padding: 14px 18px; margin: 14px 0; font-size: .88rem; }
+
+  /* CHARTS */
+  .charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-top: 8px; }
+  .charts-grid.three { grid-template-columns: 1fr 1fr 1fr; }
+  .chart-card { background: var(--card); border-radius: 12px; padding: 24px; box-shadow: 0 2px 10px rgba(30,60,100,.07); }
+  .chart-card h4 { font-size: .92rem; font-weight: 700; color: var(--primary); margin-bottom: 16px; text-align: center; }
+  .chart-wrap { position: relative; height: 260px; }
+
+  /* RISK MATRIX */
+  .risk-matrix-wrap { overflow-x: auto; }
+  .risk-matrix { display: grid; grid-template-columns: 60px repeat(5, 1fr); grid-template-rows: repeat(6, 52px); gap: 3px; min-width: 540px; }
+  .rm-cell { display: flex; align-items: center; justify-content: center; border-radius: 6px; font-size: .72rem; font-weight: 600; text-align: center; padding: 4px; }
+  .rm-label { background: transparent; color: var(--muted); font-size: .7rem; }
+  .rm-low { background: #d5f5e3; color: #1e8449; }
+  .rm-med { background: #fdebd0; color: #d35400; }
+  .rm-high { background: #fadbd8; color: #922b21; }
+  .rm-crit { background: #c0392b; color: #fff; }
+  .rm-risk { background: var(--primary); color: #fff; font-size: .7rem; border-radius: 6px; padding: 4px 6px; cursor: default; line-height: 1.3; }
+  .risk-legend { display: flex; gap: 16px; margin-top: 12px; flex-wrap: wrap; }
+  .risk-legend-item { display: flex; align-items: center; gap: 6px; font-size: .78rem; }
+  .risk-dot { width: 12px; height: 12px; border-radius: 3px; }
+
+  /* BLINDSPOT */
+  .blindspot-list { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .blindspot-item { background: #fff8f0; border: 1px solid #f5cba7; border-radius: 10px; padding: 16px 18px; }
+  .blindspot-item h4 { color: var(--warn); font-size: .9rem; font-weight: 700; margin-bottom: 6px; }
+  .blindspot-item p { font-size: .83rem; color: #5d4037; line-height: 1.6; }
+
+  /* SUGGESTION */
+  .suggestion-list { counter-reset: sug; display: flex; flex-direction: column; gap: 14px; }
+  .suggestion-item { display: flex; gap: 16px; align-items: flex-start; background: var(--card); border-radius: 10px; padding: 16px 20px; box-shadow: 0 1px 6px rgba(30,60,100,.06); }
+  .sug-num { counter-increment: sug; width: 32px; height: 32px; min-width: 32px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: .9rem; display: flex; align-items: center; justify-content: center; }
+  .sug-body h4 { font-size: .9rem; font-weight: 700; color: var(--primary); margin-bottom: 4px; }
+  .sug-body p { font-size: .84rem; color: #3a4a5c; line-height: 1.6; }
+
+  @media (max-width: 720px) {
+    .charts-grid, .charts-grid.three { grid-template-columns: 1fr; }
+    .decision-grid, .blindspot-list { grid-template-columns: 1fr; }
+    .header h1 { font-size: 1.4rem; }
+  }
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<div class="header">
+  <h1>CLM 專案會議時間軸分析報告</h1>
+  <div class="subtitle">Project CLM — URS 組織架構、權限管理、合約範本審查與屬性對應</div>
+  <div class="meta">
+    <div class="meta-item"><strong>7</strong>場會議</div>
+    <div class="meta-item"><strong>2026/05/18 – 06/02</strong>期間跨度</div>
+    <div class="meta-item"><strong>5+</strong>合約類型</div>
+    <div class="meta-item"><strong>25</strong>個系統屬性</div>
+  </div>
+</div>
+
+<div class="container">
+
+  <!-- ========================== SECTION 1: TIMELINE ========================== -->
+  <div class="section-title">▌ 一、歷次會議時間軸</div>
+
+  <div class="timeline">
+
+    <!-- Day 1 -->
+    <div class="tl-item">
+      <div class="tl-dot"></div>
+      <div class="tl-date">2026 年 5 月 18 日（一）· Day 1</div>
+      <div class="tl-card">
+        <h3>URS 組織架構與權限管理（Day 1）— 四層架構提案與 ASM001 問題揭露</h3>
+        <div class="attendees">👥 Thakur Shakuntika、Yeo Yee Lit、Lau Hwei Li、Prasad Balaji A.</div>
+        <div>
+          <span class="tl-tag">組織架構</span>
+          <span class="tl-tag">權限設計</span>
+          <span class="tl-tag warn">ASM001 重複建置</span>
+        </div>
+        <ul style="margin-top:12px;padding-left:18px;font-size:.87rem;line-height:1.8;">
+          <li>確認由原本二層扁平架構升級為「ST Engineering → URS → LOB（5個）→ BU」四層架構</li>
+          <li>確認機密合約僅建立者/處理者可見，上層主管具全覽下層 BU 合約之存取權</li>
+          <li><strong style="color:var(--danger)">重要發現：</strong>P2P、PBM、OTC 等多個工作流程各自重複建置了 ASM001 審批流程，係偶然發現，非計劃性治理</li>
+          <li>決議：試點階段（Pilot Phase）維持現狀不整合，Phase 2A 再評估</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Day 2 -->
+    <div class="tl-item">
+      <div class="tl-dot"></div>
+      <div class="tl-date">2026 年 5 月 19 日（二）· Day 2</div>
+      <div class="tl-card">
+        <h3>URS 組織架構與權限管理（Day 2）— CT Tender Analytics 屬性說明</h3>
+        <div class="attendees">👥 M Doshi Piya、Pingshun 及業務成員</div>
+        <div>
+          <span class="tl-tag">Tender Analytics</span>
+          <span class="tl-tag">AI 功能說明</span>
+          <span class="tl-tag success">屬性架構確認</span>
+        </div>
+        <ul style="margin-top:12px;padding-left:18px;font-size:.87rem;line-height:1.8;">
+          <li>說明「標案分析（Tender Analytics）」合約類型的定位：非實際合約，為 AI 分析之佔位符</li>
+          <li>現有 5 種合約類型共 25 個屬性，每種合約類型平均 5–6 個可供 AI 提取屬性</li>
+          <li>Discover AI：自動提取元資料；Insights AI：可對文件進行問答查詢</li>
+          <li>Pingshun 確認理解：系統可協助比較歷史合約 T&Cs 差異，但需人工操作，非全自動</li>
+          <li>業務端需會後以電子郵件回饋 A 欄位屬性清單是否充足</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- Day 3 -->
+    <div class="tl-item highlight">
+      <div class="tl-dot"></div>
+      <div class="tl-date">2026 年 5 月 20 日（三）· Day 3</div>
+      <div class="tl-card">
+        <h3>URS 組織架構與權限管理（Day 3）— BU 清單驗證、法定實體下拉限制、ASM 簽核層級</h3>
+        <div class="attendees">👥 Thakur Shakuntika、Yeo Yee Lit、Lau Hwei Li、Prasad Balaji A.、Leong Seok Yee Fanny</div>
+        <div>
+          <span class="tl-tag warn">法定實體爭議</span>
+          <span class="tl-tag">BU 清單驗證</span>
+          <span class="tl-tag">ASM 簽核層級</span>
+        </div>
+        <ul style="margin-top:12px;padding-left:18px;font-size:.87rem;line-height:1.8;">
+          <li>逐行驗證 Excel BU/LOB 清單，Mobility 系列（rail/road/route&services）拆分決策尚未完全定案</li>
+          <li><strong>爭議焦點：</strong>Lau Hwei Li 要求 UI 法定實體下拉清單應依使用者權限自動過濾；Balaji 確認技術可行，但實作細節未定；Fanny 指出代碼 168 存在模糊辨識問題</li>
+          <li>ASM 簽核：利潤率低於 50% 且具重大合約責任時，須遵循更嚴格的集團 ASM 規定</li>
+          <li>簽核層級不可留空，解法：L5/L6 填同一名字以達到略過效果</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 05/27 -->
+    <div class="tl-item highlight">
+      <div class="tl-dot"></div>
+      <div class="tl-date">2026 年 5 月 27 日（三）</div>
+      <div class="tl-card">
+        <h3>CT Tender Analytics — 屬性識別與關聯對應（Association Mapping）</h3>
+        <div class="attendees">👥 M Doshi Piya（Accenture）、Yeo Yee Lit、Lau Hwei Li、GAN Peck Suan（ANS）、LOW YEW HOE</div>
+        <div>
+          <span class="tl-tag">文件合併策略</span>
+          <span class="tl-tag warn">檔案大小限制未定</span>
+          <span class="tl-tag">LOA 爭議</span>
+          <span class="tl-tag success">財務審閱流程確認</span>
+        </div>
+        <ul style="margin-top:12px;padding-left:18px;font-size:.87rem;line-height:1.8;">
+          <li>確認序言、PCOC、COC、決標信（LOA）、<strong>價格表（含 SOR）</strong>等文件均需合併後上傳 Icertis</li>
+          <li>LOW YEW HOE 澄清 LOA 重要性：LOA 含客戶同意修改的條款及部分授予價格資訊</li>
+          <li>ANS 財務審閱門檻：<strong>500 萬新幣以上</strong>觸發；但此為旁支流程，採「臨時批准方法」，不納入主系統</li>
+          <li>終止與修改邏輯不適用於投標，但更正公告（Corrigendum）可能發生</li>
+          <li><strong style="color:var(--danger)">未解：</strong>Icertis 系統最大檔案上傳限制尚未確認</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 05/28 AM -->
+    <div class="tl-item">
+      <div class="tl-dot"></div>
+      <div class="tl-date">2026 年 5 月 28 日（四）上午</div>
+      <div class="tl-card">
+        <h3>CT Lease Agreement — 範本與條款審查、屬性識別、關聯對應</h3>
+        <div class="attendees">👥 Prasad Balaji A.、Alden LEE Chee Leng、LE Nguyen Khang Jimmy、Leong Seok Yee Fanny</div>
+        <div>
+          <span class="tl-tag">租賃協議</span>
+          <span class="tl-tag warn">術語差異問題</span>
+          <span class="tl-tag warn">受託人角色未定</span>
+        </div>
+        <ul style="margin-top:12px;padding-left:18px;font-size:.87rem;line-height:1.8;">
+          <li>飛機租賃 vs 機庫租賃均納入討論，交易對手通常為向 ST 租賃飛機的航空公司</li>
+          <li>租金數值不固定（依實際情況，租賃期末才知確切數字），建議設為可追蹤但非必填，以「是/否」取代</li>
+          <li><strong>爭議：</strong>Alden 擔憂對方術語差異（如「每月承諾」vs「每月租金」），系統如何正確對應，未獲明確解答</li>
+          <li>簽署人可能非 STEE 員工（如法國受託人），但核准權仍在 ST Engineering；受託人角色設定方式未確定</li>
+          <li>台灣 URS 是否有租賃合約需求，待確認</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 05/28 PM -->
+    <div class="tl-item">
+      <div class="tl-dot"></div>
+      <div class="tl-date">2026 年 5 月 28 日（四）下午</div>
+      <div class="tl-card">
+        <h3>Template & Clause Review — Consulting Agreement / Subcontracting Agreement</h3>
+        <div class="attendees">👥 Prasad Balaji A.、Alden LEE Chee Leng、LE Nguyen Khang Jimmy、Leong Seok Yee Fanny</div>
+        <div>
+          <span class="tl-tag">顧問合約</span>
+          <span class="tl-tag">分包合約</span>
+          <span class="tl-tag warn">術語差異問題（同上午）</span>
+        </div>
+        <ul style="margin-top:12px;padding-left:18px;font-size:.87rem;line-height:1.8;">
+          <li>確認標準屬性架構：協議代碼、合約名稱、準據法、重大合約責任、合約價值（含匯率）、合約期限等</li>
+          <li>Alden 再次提出術語差異問題，未獲明確解答</li>
+          <li>合約展延：填寫展延期後系統自動延伸到期日；修正案執行後負責人需點擊「取代（Supersede）」</li>
+          <li>待確認：台灣 URS 租賃合約需求、受託人角色設定、內部簽署人不屬於 STEE 時的方案</li>
+        </ul>
+      </div>
+    </div>
+
+    <!-- 06/02 -->
+    <div class="tl-item">
+      <div class="tl-dot"></div>
+      <div class="tl-date">2026 年 6 月 2 日（二）</div>
+      <div class="tl-card">
+        <h3>CT Consulting Agreement / Subcontracting Agreement — 範本條款細部審查（轉包合約）</h3>
+        <div class="attendees">👥 Prasad Balaji A.、Leong Fu Sheng Eugene、LE Nguyen Khang Jimmy、Lau Hwei Li、Tan Wee Wah Kenneth、Leong Seok Yee Fanny</div>
+        <div>
+          <span class="tl-tag success">客戶欄位新增</span>
+          <span class="tl-tag">條款偏差處理</span>
+          <span class="tl-tag warn">CLM × S2P 整合待議</span>
+        </div>
+        <ul style="margin-top:12px;padding-left:18px;font-size:.87rem;line-height:1.8;">
+          <li>Eugene 發現缺少「客戶名稱」及「客戶地址」欄位，Balaji 確認加入，來源（SAP 或獨立資料表）待確認</li>
+          <li>轉包合約：附件 A–E 夾帶實際文件，其餘附件使用固定範本不更改；附件結構順序一致，內容有異</li>
+          <li>條款偏差：供應商不允許修改標準 T&Cs；若有修改，一律走 ASM 簽核，系統可擷取修訂痕跡（Red Lines）</li>
+          <li>CLM 與 S2P 整合：供應商關係在 S2P 管理，分包/顧問合約在 CLM；Eugene 建議合約完成後 S2P 端有備份並與 CLM 連結，需與 Anthony 確認</li>
+          <li>Kenneth 已寄出含附件 J 的更新範本，Jimmy 上傳至 SharePoint，Balaji 加注系統欄位後回送審核</li>
+        </ul>
+      </div>
+    </div>
+
+  </div><!-- /timeline -->
+
+  <!-- ========================== SECTION 2: KEY DECISIONS ========================== -->
+  <div class="section-title">▌ 二、重點結論彙整</div>
+  <div class="decision-grid">
+
+    <div class="decision-card">
+      <div class="date-badge">05/18</div>
+      <h4>四層組織架構確立</h4>
+      <p>URS 採用 ST Engineering → URS → LOB（5 個）→ BU 四層架構，取代原先二層扁平架構，以實現各 BA 合約隔離可見性。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">05/18</div>
+      <h4>ASM001 整合延至 Phase 2A</h4>
+      <p>P2P、PBM、OTC 各自重複建置 ASM001，試點階段不整合。Phase 2A 再評估跨模組統一方案，Lau Hwei Li 負責轉發現狀說明郵件。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">05/19</div>
+      <h4>標案分析定位確認</h4>
+      <p>Tender Analytics 非實際合約，為 AI 分析（Discover AI / Insights AI）之佔位符；11 種合約類型的投標回覆均使用此類型。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">05/19</div>
+      <h4>屬性清單回饋機制確立</h4>
+      <p>業務端需會後以電子郵件回饋 A 欄位屬性清單是否充足，確保 25 個系統屬性符合業務需求。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">05/20</div>
+      <h4>法定實體下拉限制：技術可行</h4>
+      <p>Balaji 確認 UI 法定實體下拉清單可依使用者權限過濾，避免跨 BA 誤建合約，實作細節待後續確認。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">05/20</div>
+      <h4>ASM 簽核層級不可留空之解法</h4>
+      <p>系統規則要求所有層級必須有名稱；解法為 L5/L6 填寫同一名字，視同略過該層級。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">05/27</div>
+      <h4>投標文件合併策略確認</h4>
+      <p>序言、PCOC、COC、LOA、價格表（含 SOR）等核心文件需由 ST Engineering 使用者合併後重新上傳 Icertis，以供 Insights AI 作為主合約處理。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">05/27</div>
+      <h4>ANS 財務審閱採臨時批准方法</h4>
+      <p>500 萬新幣以上投標需財務審閱，但此為 ANS 旁支流程，不納入主系統自動化，改採「臨時批准方法」處理。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">05/28</div>
+      <h4>租金欄位設計調整</h4>
+      <p>租賃合約租金數值不固定，建議改為可追蹤但非必填，以是/否旗標取代具體數值，避免強制填寫造成資料品質問題。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">06/02</div>
+      <h4>新增「客戶名稱」與「客戶地址」欄位</h4>
+      <p>Eugene 提出轉包合約缺少客戶資訊欄位，Balaji 確認加入，資料來源（SAP 或獨立資料表）待確認。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">06/02</div>
+      <h4>條款偏差不設獨立簽核</h4>
+      <p>供應商不得修改標準 T&Cs；如有任何修改，統一走 ASM 簽核，系統擷取修訂痕跡（Red Lines）即可，無需針對個別修訂設定特別流程。</p>
+    </div>
+
+    <div class="decision-card">
+      <div class="date-badge">06/02</div>
+      <h4>CLM × S2P 整合議題提出</h4>
+      <p>分包/顧問合約在 CLM，供應商關係在 S2P。合約完成後建議在 S2P 有備份並與 CLM 連結，需與 Anthony 進一步確認整合方案。</p>
+    </div>
+
+  </div><!-- /decision-grid -->
+
+  <!-- ========================== SECTION 3: TODO TABLE ========================== -->
+  <div class="section-title">▌ 三、待辦事項追蹤清單</div>
+  <div class="card" style="padding:0;overflow:hidden;">
+    <table class="todo-table">
+      <thead>
+        <tr>
+          <th>日期</th>
+          <th>待辦事項</th>
+          <th>負責人</th>
+          <th>狀態</th>
+          <th>說明</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>05/18</td>
+          <td>轉發 ASM001 現狀說明郵件</td>
+          <td>Lau Hwei Li</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>知會相關人員 P2P/PBM/OTC 各自建置 ASM001 的現況</td>
+        </tr>
+        <tr>
+          <td>05/18</td>
+          <td>Phase 2A 評估 ASM001 跨模組整合方案</td>
+          <td>專案團隊</td>
+          <td><span class="status-badge status-pending">規劃中</span></td>
+          <td>試點階段後再執行，目標 Phase 2A</td>
+        </tr>
+        <tr>
+          <td>05/19</td>
+          <td>業務端回饋 A 欄位屬性清單充足性</td>
+          <td>Yeo Yee Lit / 業務端</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>以電子郵件回饋，確認 25 個屬性是否符合需求</td>
+        </tr>
+        <tr>
+          <td>05/20</td>
+          <td>確認法定實體下拉限制實作細節</td>
+          <td>Balaji / Fanny</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>解決代碼 168 模糊問題，確認依使用者權限過濾的實作方案</td>
+        </tr>
+        <tr>
+          <td>05/20</td>
+          <td>完成 Mobility 系列 BU/LOB 清單最終定案</td>
+          <td>Yeo Yee Lit / URS 業務端</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>rail / road / route & services 拆分需最終確認</td>
+        </tr>
+        <tr>
+          <td>05/27</td>
+          <td>確認 Icertis 系統最大檔案上傳限制</td>
+          <td>Piya（Accenture）</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>投標文件合併後可能非常大，需確認系統技術限制</td>
+        </tr>
+        <tr>
+          <td>05/28</td>
+          <td>確認台灣 URS 是否有租賃合約需求</td>
+          <td>Jimmy / Philip</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>影響台灣 URS 是否需納入系統設定範疇</td>
+        </tr>
+        <tr>
+          <td>05/28</td>
+          <td>確認受託人（Trustee）角色在 Icertis 的設定方案</td>
+          <td>Balaji / Alden</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>內部簽署人非 STEE 員工（如法國受託人）時的系統設定</td>
+        </tr>
+        <tr>
+          <td>05/28</td>
+          <td>確認術語差異的對應方式（如「每月承諾」vs「每月租金」）</td>
+          <td>Balaji / Alden</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>第三方草擬合約使用不同術語時，如何確保系統正確對應</td>
+        </tr>
+        <tr>
+          <td>06/02</td>
+          <td>確認「客戶名稱/地址」資料來源（SAP 或獨立資料表）</td>
+          <td>Balaji / Eugene</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>轉包合約新增欄位之資料整合方式</td>
+        </tr>
+        <tr>
+          <td>06/02</td>
+          <td>Balaji 為含附件 J 的轉包合約範本加注系統欄位並回送審核</td>
+          <td>Balaji A.</td>
+          <td><span class="status-badge status-pending">進行中</span></td>
+          <td>Kenneth 已寄出範本，Jimmy 已上傳 SharePoint</td>
+        </tr>
+        <tr>
+          <td>06/02</td>
+          <td>與 Anthony 確認 CLM × S2P 整合方案</td>
+          <td>Lau Hwei Li / 專案團隊</td>
+          <td><span class="status-badge status-action">待執行</span></td>
+          <td>確認合約完成後 S2P 端備份與 CLM 連結的實作方式</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ========================== SECTION 4: NARRATIVE ========================== -->
+  <div class="section-title">▌ 四、會議脈絡梳理：討論如何展開、立場與共識</div>
+  <div class="card narrative">
+    <p><strong>第一階段（05/18–05/20）：組織架構奠基期</strong><br>
+    會議的起點源於一個根本性的業務需求差異：現有 NDA 合約類型採用兩層扁平架構，但 URS 業務端（以 Yeo Yee Lit 為主要發聲者）明確要求，非 NDA 合約不應讓各 BA 互見彼此的合約。這一訴求驅動了整個四層架構的設計討論。系統端（Shakuntika、Balaji）採取技術可行性說明的姿態，逐一確認業務端的理解，並在每個節點取得業務方確認後推進。</p>
+
+    <div class="highlight-box">
+      關鍵轉折點（05/18）：Lau Hwei Li 偶然揭露 ASM001 在多個工作流程中重複建置，雙方意識到缺乏跨模組中央治理機制。業務端（Yeo）明確指出「對 Pilot 太晚，但對 2A 不晚」，展現出務實妥協的態度——不追求一次到位，而是接受分階段解決。這一模式在後續會議中反覆出現。
+    </div>
+
+    <p>05/20 的法定實體下拉討論呈現出典型的「業務需求 vs 技術現狀」拉鋸：Lau Hwei Li 堅持 UI 應自動過濾可選法定實體，而 Balaji 的初始立場是「權限取決於使用者位置，與 UI 選擇無關」。Lau 進一步追問後，Balaji 確認技術上可行，雙方才達成原則共識，但實作細節仍留白。Fanny 的「代碼 168 模糊問題」雖被提出，但未獲當場解決，成為潛在技術債。</p>
+
+    <p><strong>第二階段（05/27–05/28）：合約範本細部對齊期</strong><br>
+    討論重心從「能不能」轉移到「如何做」。05/27 的投標分析會議中，LOW YEW HOE 憑藉豐富的業務經驗，對決標信（LOA）的重要性進行了關鍵補充，改變了原本可能將 LOA 視為普通附件的認知。業務端與 Accenture 顧問端（Piya）的交流呈現出相互補充的合作模式——顧問端熟悉系統機制，業務端提供場景深度。</p>
+
+    <div class="highlight-box">
+      05/28 上下午兩場會議中，Alden 的術語差異問題被提出兩次卻未獲解答，顯示業務端對「系統無法處理語意模糊」的深層憂慮，以及系統端對此問題尚無成熟應對方案。這是一個被雙方暗默擱置的議題，但對合約資料品質有實質影響。
+    </div>
+
+    <p><strong>第三階段（06/02）：細節收尾與新議題浮現</strong><br>
+    06/02 的轉包合約討論中，Eugene 作為新與會者帶來了「客戶欄位缺失」的新發現，顯示需求挖掘尚未完整。更重要的是，CLM × S2P 整合議題的浮現（由 Lau 與 Eugene 共同提出），意味著專案邊界可能需要擴展，這是之前幾場會議中未曾觸及的系統整合層面。Kenneth 建議將支援文件對應至特定附件的方式，展現出業務端對系統彈性的持續探索。</p>
+
+    <p>整體而言，各方共識的形成模式是：業務端提出需求或問題 → 系統端確認技術可行性 → 雙方在「技術可行但需細節確認」的節點上達成原則同意，並將實作細節遞延至後續確認。這種模式有效推進了討論，但也累積了大量「已原則同意但實作未定」的待辦事項。</p>
+  </div>
+
+  <!-- ========================== SECTION 5: CHARTS ========================== -->
+  <div class="section-title">▌ 五、數據可視化</div>
+
+  <div class="charts-grid">
+    <div class="chart-card">
+      <h4>Action Items by Meeting Date</h4>
+      <div class="chart-wrap"><canvas id="actionChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h4>Discussion Topics Distribution</h4>
+      <div class="chart-wrap"><canvas id="topicPieChart"></canvas></div>
+    </div>
+  </div>
+
+  <div class="charts-grid" style="margin-top:20px;">
+    <div class="chart-card">
+      <h4>Contract Types vs. Attributes (System)</h4>
+      <div class="chart-wrap"><canvas id="attrChart"></canvas></div>
+    </div>
+    <div class="chart-card">
+      <h4>Pending vs. Resolved Items — Cumulative Trend</h4>
+      <div class="chart-wrap"><canvas id="trendChart"></canvas></div>
+    </div>
+  </div>
+
+  <!-- RISK MATRIX -->
+  <div class="section-title">▌ 六、風險矩陣</div>
+  <div class="card" style="overflow-x:auto;">
+    <!-- Risk Table: full width, no wrap -->
+    <table style="width:100%;min-width:1000px;border-collapse:collapse;font-size:.82rem;table-layout:fixed;">
+      <colgroup>
+        <col style="width:52px;">
+        <col style="width:260px;">
+        <col style="width:110px;">
+        <col style="width:44px;">
+        <col style="width:44px;">
+        <col style="width:66px;">
+        <col style="width:90px;">
+        <col>
+      </colgroup>
+      <thead>
+        <tr style="background:var(--primary);color:#fff;">
+          <th style="padding:10px 12px;text-align:center;">ID</th>
+          <th style="padding:10px 12px;text-align:left;">風險說明</th>
+          <th style="padding:10px 12px;text-align:center;">Theme</th>
+          <th style="padding:10px 12px;text-align:center;">I</th>
+          <th style="padding:10px 12px;text-align:center;">L</th>
+          <th style="padding:10px 12px;text-align:center;">Score</th>
+          <th style="padding:10px 12px;text-align:center;">Priority</th>
+          <th style="padding:10px 12px;text-align:left;">建議對策</th>
+        </tr>
+      </thead>
+      <tbody id="riskTableBody"></tbody>
+    </table>
+
+    <!-- Matrix Grid below -->
+    <div style="margin-top:28px;">
+      <div style="font-size:.86rem;font-weight:700;color:var(--primary);margin-bottom:12px;">風險熱圖（L = Likelihood 可能性，I = Impact 影響力）</div>
+      <div style="display:flex;gap:32px;align-items:flex-start;flex-wrap:wrap;">
+        <div id="riskMatrixGrid"></div>
+        <div style="display:flex;flex-direction:column;gap:8px;justify-content:center;font-size:.82rem;">
+          <div style="display:flex;align-items:center;gap:8px;"><div style="width:16px;height:16px;border-radius:4px;background:#d5f5e3;border:1px solid #b2dfdb;"></div><span>Low（1–6）</span></div>
+          <div style="display:flex;align-items:center;gap:8px;"><div style="width:16px;height:16px;border-radius:4px;background:#fef9c3;border:1px solid #f9e79f;"></div><span>Medium（7–9）</span></div>
+          <div style="display:flex;align-items:center;gap:8px;"><div style="width:16px;height:16px;border-radius:4px;background:#fdebd0;border:1px solid #f5cba7;"></div><span>High（9–12）</span></div>
+          <div style="display:flex;align-items:center;gap:8px;"><div style="width:16px;height:16px;border-radius:4px;background:#c0392b;"></div><span>Critical（15+）</span></div>
+          <div style="margin-top:8px;font-size:.78rem;color:var(--muted);">滑鼠停在格子上<br>可查看完整風險名稱</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ========================== SECTION 6: BLINDSPOTS ========================== -->
+  <div class="section-title">▌ 七、盲點與風險分析</div>
+  <div class="blindspot-list">
+
+    <div class="blindspot-item">
+      <h4>⚠ 盲點 1：跨模組治理機制缺失</h4>
+      <p>ASM001 在多個工作流程重複建置，係偶然發現而非主動稽核。若無定期跨模組 review 機制，類似問題將持續累積於 Phase 2A 及之後，導致維護成本倍增及簽核邏輯矛盾。</p>
+    </div>
+
+    <div class="blindspot-item">
+      <h4>⚠ 盲點 2：系統技術限制尚未全面盤點</h4>
+      <p>Icertis 的最大上傳檔案限制、法定實體代碼模糊（如代碼 168）、受託人角色設定等技術邊界，均以「待確認」方式遞延。若在 UAT 或上線後才發現，修正代價將大幅提高。</p>
+    </div>
+
+    <div class="blindspot-item">
+      <h4>⚠ 盲點 3：術語語意模糊問題被擱置</h4>
+      <p>Alden 兩度提出第三方合約使用不同術語的問題（「每月承諾」vs「每月租金」），均未獲系統性解答。若不在範本設計或訓練文件中建立術語對照表，資料品質和 AI 提取準確度將存在長期風險。</p>
+    </div>
+
+    <div class="blindspot-item">
+      <h4>⚠ 盲點 4：台灣 URS 範疇不明確</h4>
+      <p>台灣 URS 是否有租賃合約需求多次被提及但未獲確認，若最終納入系統，可能對組織架構設定、法定實體清單和權限配置產生連鎖影響，且已進入設計後期，變更代價較高。</p>
+    </div>
+
+    <div class="blindspot-item">
+      <h4>⚠ 盲點 5：CLM × S2P 整合缺乏正式討論</h4>
+      <p>兩大系統的整合議題在 06/02 才首次浮現，且未有正式結論。若整合方案未被及早規劃，可能造成資料孤島、合約版本不同步、權責歸屬不清等問題。</p>
+    </div>
+
+    <div class="blindspot-item">
+      <h4>⚠ 盲點 6：「已原則同意」的堆積效應</h4>
+      <p>大量議題以「技術可行，細節待確認」結尾，造成表面推進但實質懸而未決的假象。若下次會議前無人主動跟進，這些待辦事項可能在上線前集中爆發，形成時程壓力。</p>
+    </div>
+
+  </div>
+
+  <!-- ========================== SECTION 7: SUGGESTIONS ========================== -->
+  <div class="section-title">▌ 八、下次會議建議與改進方向</div>
+  <div class="suggestion-list">
+
+    <div class="suggestion-item">
+      <div class="sug-num">1</div>
+      <div class="sug-body">
+        <h4>先清點「待確認事項」再開新議題</h4>
+        <p>建議下次會議開場前 10 分鐘，逐一確認上次所有「待確認」項目的狀態（已解決 / 仍懸而未決 / 需升級）。這樣可避免「遺忘遞延」的累積效應，確保每次會議都在對齊的基礎上推進。</p>
+      </div>
+    </div>
+
+    <div class="suggestion-item">
+      <div class="sug-num">2</div>
+      <div class="sug-body">
+        <h4>確認 Icertis 技術邊界（專題討論）</h4>
+        <p>安排一場技術聚焦會議，由 Accenture / Balaji 就以下議題給出明確答覆：①最大檔案上傳限制；②法定實體代碼 168 的解決方案；③受託人角色在系統中的設定方式。這些問題持續懸而未決將成為 UAT 的地雷。</p>
+      </div>
+    </div>
+
+    <div class="suggestion-item">
+      <div class="sug-num">3</div>
+      <div class="sug-body">
+        <h4>建立合約術語對照表</h4>
+        <p>針對 Alden 兩度提出的術語差異問題，由業務端（Alden、Eugene）主導，彙整第三方合約常用術語與 ST 標準術語的對照清單，交由 Balaji 確認哪些可透過系統映射、哪些需人工判斷，從根本解決 AI 提取準確度風險。</p>
+      </div>
+    </div>
+
+    <div class="suggestion-item">
+      <div class="sug-num">4</div>
+      <div class="sug-body">
+        <h4>正式將 CLM × S2P 整合納入議程</h4>
+        <p>邀請 Anthony 參與下次會議，明確討論：①整合的技術方案；②資料同步的觸發條件與頻率；③兩系統間的權責歸屬。避免此議題繼續停留在「需與 Anthony 確認」的模糊狀態。</p>
+      </div>
+    </div>
+
+    <div class="suggestion-item">
+      <div class="sug-num">5</div>
+      <div class="sug-body">
+        <h4>台灣 URS 範疇決策設定截止日期</h4>
+        <p>建議在下次會議中，由 Jimmy 帶來台灣 URS（Philip）的明確回覆，並在會議中作出是否納入系統的最終決策。若繼續遞延，應評估對整體時程的影響並正式記錄風險。</p>
+      </div>
+    </div>
+
+    <div class="suggestion-item">
+      <div class="sug-num">6</div>
+      <div class="sug-body">
+        <h4>建立跨模組定期治理稽核機制</h4>
+        <p>建議在 Phase 2A 規劃中，納入定期跨模組 review 的機制（如每月一次），由專案 PM 主導，確保 ASM001 等共用流程的變更能被中央知會，避免再次出現「偶然發現重複建置」的情況。</p>
+      </div>
+    </div>
+
+    <div class="suggestion-item">
+      <div class="sug-num">7</div>
+      <div class="sug-body">
+        <h4>明確化「原則同意」與「實作確認」的區別</h4>
+        <p>建議在會議記錄中區分「已原則同意（Principle Agreed）」與「已實作確認（Implementation Confirmed）」兩種狀態，避免將前者誤認為後者已完成。可在追蹤表中增加此欄位，由負責人簽核方視為「已確認」。</p>
+      </div>
+    </div>
+
+  </div>
+
+  <div style="text-align:center;margin-top:48px;padding:20px;color:var(--muted);font-size:.8rem;border-top:1px solid var(--border);">
+    CLM 專案會議時間軸分析報告 · 報告生成日期：2026 年 6 月 2 日 · 涵蓋會議期間：2026/05/18 – 2026/06/02
+  </div>
+
+</div><!-- /container -->
+
+<script>
+// ===== Chart 1: Action Items by Meeting =====
+(function() {
+  const ctx = document.getElementById('actionChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: ['05/18', '05/19', '05/20', '05/27', '05/28 AM', '05/28 PM', '06/02'],
+      datasets: [{
+        label: 'Action Items',
+        data: [2, 1, 2, 2, 3, 2, 3],
+        backgroundColor: ['#0e7fc0','#00b4d8','#e67e22','#0e7fc0','#e67e22','#00b4d8','#27ae60'],
+        borderRadius: 6,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        y: { beginAtZero: true, ticks: { stepSize: 1, font: { size: 11 } }, grid: { color: '#eef2f7' } },
+        x: { ticks: { font: { size: 11 } }, grid: { display: false } }
+      }
+    }
+  });
+})();
+
+// ===== Chart 2: Topic Distribution Pie =====
+(function() {
+  const ctx = document.getElementById('topicPieChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'doughnut',
+    data: {
+      labels: ['Org Structure & Permissions', 'Contract Attributes & Mapping', 'Template & Clause Review', 'AI & System Features', 'Integration & Workflow'],
+      datasets: [{
+        data: [30, 28, 22, 12, 8],
+        backgroundColor: ['#1a3a5c','#0e7fc0','#00b4d8','#27ae60','#e67e22'],
+        borderWidth: 2, borderColor: '#fff'
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { position: 'bottom', labels: { font: { size: 10 }, boxWidth: 12, padding: 8 } }
+      },
+      cutout: '60%'
+    }
+  });
+})();
+
+// ===== Chart 3: Contract Types vs Attributes =====
+(function() {
+  const ctx = document.getElementById('attrChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'bar',
+    data: {
+      labels: ['Tender Analytics', 'Lease Agreement', 'Consulting Agmt', 'Subcontracting', 'Other'],
+      datasets: [
+        { label: 'Standard Attributes', data: [5, 6, 6, 7, 3], backgroundColor: '#0e7fc0', borderRadius: 4 },
+        { label: 'Custom/Pending', data: [2, 3, 2, 3, 2], backgroundColor: '#e67e22', borderRadius: 4 }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { font: { size: 10 }, boxWidth: 12 } } },
+      scales: {
+        x: { stacked: true, ticks: { font: { size: 10 } }, grid: { display: false } },
+        y: { stacked: true, beginAtZero: true, ticks: { font: { size: 11 } }, grid: { color: '#eef2f7' } }
+      }
+    }
+  });
+})();
+
+// ===== Chart 4: Cumulative Trend =====
+(function() {
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels: ['05/18', '05/19', '05/20', '05/27', '05/28', '06/02'],
+      datasets: [
+        {
+          label: 'Cumulative Action Items',
+          data: [2, 3, 5, 7, 12, 15],
+          borderColor: '#c0392b', backgroundColor: 'rgba(192,57,43,0.08)',
+          tension: 0.4, fill: true, borderWidth: 2, pointRadius: 4, pointBackgroundColor: '#c0392b'
+        },
+        {
+          label: 'Decisions Made',
+          data: [2, 2, 3, 2, 2, 2],
+          borderColor: '#27ae60', backgroundColor: 'rgba(39,174,96,0.08)',
+          tension: 0.4, fill: true, borderWidth: 2, pointRadius: 4, pointBackgroundColor: '#27ae60'
+        }
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { position: 'bottom', labels: { font: { size: 10 }, boxWidth: 12 } } },
+      scales: {
+        y: { beginAtZero: true, ticks: { font: { size: 11 } }, grid: { color: '#eef2f7' } },
+        x: { ticks: { font: { size: 11 } }, grid: { display: false } }
+      }
+    }
+  });
+})();
+
+// ===== Risk Matrix =====
+(function() {
+  const risks = [
+    { id:'R01', label: 'Cross-workstream workflow duplication', desc:'ASM001 重複建置與資訊不同步', theme:'Workflow',    impact: 4, likelihood: 4, mitigation: '建立 Integration Matrix，於 Phase 2A 前確認整併方案' },
+    { id:'R02', label: 'Metadata entry overload',               desc:'96 欄位對人工輸入造成負擔，影響採用率',          theme:'Adoption',    impact: 4, likelihood: 4, mitigation: '以 MVP 思維精簡欄位，最大化 SAP 自動帶入' },
+    { id:'R03', label: 'Upload size limit',                     desc:'多文件合併後可能超出單一檔案上限',               theme:'Technical',   impact: 4, likelihood: 4, mitigation: '確認容量上限，制定核心文件合併與附件拆分 SOP' },
+    { id:'R04', label: 'S2P-CLM data silo',                     desc:'跨系統歸檔斷層造成資料不一致',                   theme:'Integration', impact: 4, likelihood: 3, mitigation: '確認 API、資料鏡像或歸檔連結機制' },
+    { id:'R05', label: 'Legal entity misclassification',        desc:'選錯法定實體導致錯誤歸戶與越權風險',             theme:'Access',      impact: 4, likelihood: 2, mitigation: '依使用者權限矩陣動態過濾 Legal Entity 選單' },
+    { id:'R06', label: 'Approval roster maintenance',           desc:'SuccessFactors 未完整同步 L1–L6 簽核者',         theme:'Workflow',    impact: 3, likelihood: 4, mitigation: '短期管理員定期維護；中期評估 HR Tech 整合' },
+    { id:'R07', label: 'Amendment lifecycle mismatch',          desc:'未走 Supersede 導致展延合約被誤判過期',           theme:'Lifecycle',   impact: 4, likelihood: 3, mitigation: '建立 Amendment / Supersede SOP 與核驗責任' },
+    { id:'R08', label: 'External signer blockage',              desc:'Trustee 非內部員工，可能卡在待簽署狀態',         theme:'Access',      impact: 3, likelihood: 3, mitigation: '定義外部簽署或代理流程，於下次工作坊驗證' },
+    { id:'R09', label: 'Terminology mapping error',             desc:'客戶術語與 Metadata 欄位不同造成誤填',           theme:'Data',        impact: 3, likelihood: 3, mitigation: '由合約負責人人工解讀，搭配 Supporting Documents 佐證' },
+    { id:'R10', label: 'Natural-language search gap',           desc:'使用者期待與參數篩選能力不一致',                 theme:'Adoption',    impact: 2, likelihood: 4, mitigation: '建立查詢 SOP、訓練與實機示範' },
+    { id:'R11', label: 'Currency normalization gap',            desc:'多幣別報表缺乏匯率轉換，分析可能失真',           theme:'Reporting',   impact: 3, likelihood: 3, mitigation: '於 BI 或匯出層建立匯率統一邏輯' },
+    { id:'R12', label: 'Deviation approval ambiguity',          desc:'供應商修改條款時上呈規則不明確',                 theme:'Workflow',    impact: 3, likelihood: 3, mitigation: '定義 Deviations approval 門檻與例外' },
+  ];
+
+  const tbody = document.getElementById('riskTableBody');
+  const scoreBg   = s => s >= 15 ? '#fde8e8' : s >= 12 ? '#fdebd0' : s >= 9 ? '#fef9c3' : '#eafaf1';
+  const scoreText = s => s >= 15 ? '#922b21' : s >= 12 ? '#d35400' : s >= 9 ? '#7d6608' : '#1e8449';
+  const priorityColor = p => p === 'Critical' ? '#c0392b' : p === 'High' ? '#e67e22' : '#27ae60';
+  const priority = s => s >= 15 ? 'Critical' : s >= 12 ? 'High' : s >= 9 ? 'High' : 'Medium';
+  const themeColors = {
+    Workflow:'#d6eaf8', Adoption:'#d5f5e3', Technical:'#fdebd0',
+    Integration:'#e8daef', Access:'#fadbd8', Lifecycle:'#fef9e7',
+    Data:'#d1f2eb', Reporting:'#ebf5fb'
+  };
+
+  const tdBase = 'padding:10px 12px;vertical-align:middle;border-bottom:1px solid #e8eef5;';
+  risks.forEach((r, i) => {
+    const score = r.likelihood * r.impact;
+    const pri = priority(score);
+    const tr = document.createElement('tr');
+    tr.style.background = i % 2 === 0 ? '#f8fafc' : '#fff';
+    tr.innerHTML = `
+      <td style="${tdBase}text-align:center;font-weight:700;color:var(--primary);font-size:.86rem;">${r.id}</td>
+      <td style="${tdBase}">
+        <div style="font-weight:700;color:#1a3a5c;font-size:.86rem;line-height:1.4;">${r.label}</div>
+        <div style="color:#6b7c93;font-size:.78rem;margin-top:3px;line-height:1.4;">${r.desc}</div>
+      </td>
+      <td style="${tdBase}text-align:center;">
+        <span style="display:inline-block;background:${themeColors[r.theme]||'#eee'};border-radius:20px;padding:3px 10px;font-size:.78rem;font-weight:600;white-space:nowrap;">${r.theme}</span>
+      </td>
+      <td style="${tdBase}text-align:center;font-weight:700;font-size:.9rem;">${r.impact}</td>
+      <td style="${tdBase}text-align:center;font-weight:700;font-size:.9rem;">${r.likelihood}</td>
+      <td style="${tdBase}text-align:center;">
+        <span style="display:inline-block;background:${scoreBg(score)};color:${scoreText(score)};border-radius:20px;padding:3px 12px;font-weight:700;font-size:.9rem;white-space:nowrap;">${score}</span>
+      </td>
+      <td style="${tdBase}text-align:center;">
+        <span style="display:inline-block;color:#fff;background:${priorityColor(pri)};border-radius:20px;padding:3px 10px;font-weight:700;font-size:.78rem;white-space:nowrap;">${pri}</span>
+      </td>
+      <td style="${tdBase}font-size:.82rem;color:#3a4a5c;line-height:1.6;">${r.mitigation}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  // Build 5x5 grid
+  const grid = document.getElementById('riskMatrixGrid');
+  grid.style.display = 'grid';
+  grid.style.gridTemplateColumns = '52px repeat(5, 88px)';
+  grid.style.gridTemplateRows = 'repeat(6, 56px)';
+  grid.style.gap = '4px';
+  grid.style.minWidth = '500px';
+
+  const cellBg = (l, i) => {
+    const s = l * i;
+    if (s >= 15) return '#fadbd8';
+    if (s >= 9) return '#fdebd0';
+    if (s >= 4) return '#fef9c3';
+    return '#d5f5e3';
+  };
+
+  // Header row
+  const blank = document.createElement('div');
+  blank.style.cssText = 'display:flex;align-items:center;justify-content:center;font-size:.75rem;color:#6b7c93;font-weight:600;';
+  blank.textContent = 'L \\ I';
+  grid.appendChild(blank);
+  for (let i = 1; i <= 5; i++) {
+    const h = document.createElement('div');
+    h.style.cssText = 'display:flex;align-items:center;justify-content:center;background:#1a3a5c;color:#fff;border-radius:6px;font-size:.78rem;font-weight:700;';
+    h.textContent = 'I=' + i;
+    grid.appendChild(h);
+  }
+
+  for (let l = 5; l >= 1; l--) {
+    const lh = document.createElement('div');
+    lh.style.cssText = 'display:flex;align-items:center;justify-content:center;background:#1a3a5c;color:#fff;border-radius:6px;font-size:.78rem;font-weight:700;';
+    lh.textContent = 'L=' + l;
+    grid.appendChild(lh);
+    for (let i = 1; i <= 5; i++) {
+      const cell = document.createElement('div');
+      cell.style.cssText = `display:flex;align-items:center;justify-content:center;background:${cellBg(l,i)};border-radius:4px;font-size:.65rem;font-weight:600;position:relative;`;
+      const score = l * i;
+      // Check if any risk falls here
+      const here = risks.filter(r => r.likelihood === l && r.impact === i);
+      if (here.length > 0) {
+        cell.style.background = score >= 15 ? '#922b21' : score >= 12 ? '#e67e22' : score >= 9 ? '#f0b429' : '#27ae60';
+        cell.style.color = '#fff';
+        cell.title = here.map(r => r.id + ' ' + r.label).join('\n');
+        cell.textContent = here.map(r => r.id).join(' ');
+        cell.style.fontSize = '.68rem';
+        cell.style.fontWeight = '700';
+        cell.style.textAlign = 'center';
+        cell.style.padding = '2px';
+        cell.style.lineHeight = '1.2';
+      } else {
+        cell.textContent = score;
+        cell.style.color = score >= 15 ? '#922b21' : score >= 12 ? '#d35400' : score >= 9 ? '#7d6608' : '#1e8449';
+      }
+      grid.appendChild(cell);
+    }
+  }
+})();
+</script>
+
+</body>
+</html>
